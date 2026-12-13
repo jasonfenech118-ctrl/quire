@@ -1,18 +1,9 @@
 {
-  "name": "Quire — Thesis Workspace",
-  "short_name": "Quire",
-  "description": "A local-first research, evidence and thesis writing workspace.",
+  "name": "English Coach",
+  "short_name": "English",
   "start_url": "./",
-  "scope": "./",
   "display": "standalone",
-  "background_color": "#f3efe7",
-  "theme_color": "#173b34",
-  "icons": [
-    {
-      "src": "quire-icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
-  ]
+  "background_color": "#f6f7fb",
+  "theme_color": "#2b59c3",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }
