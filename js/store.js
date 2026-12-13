@@ -26,6 +26,9 @@ function blank() {
     writings: [],           // writing submissions with feedback (max 30)
     savedSets: [],          // sets made by Claude, to redo (max 30)
     days: [],               // dates (YYYY-MM-DD) with at least one session, for the streak
+    cycle: null,            // the current learning cycle with Claude (see coach.js)
+    cycles: [],             // finished cycles
+    levelHistory: [],       // { level, date } each time you move up
   };
 }
 
@@ -75,7 +78,10 @@ function daysBetween(a, b) {
 
 export function topicState(id) {
   if (!state.topics[id]) state.topics[id] = { difficulty: 1, attempts: 0, correct: 0, lastPractised: null, interval: 0, nextReview: null };
-  return state.topics[id];
+  const ts = state.topics[id];
+  ts.recent ??= [];          // last 20 answers, 1 = right, 0 = wrong
+  ts.lastTestAcc ??= null;   // share right in the last test / check / exam
+  return ts;
 }
 
 // ---------- full grammar check ----------
@@ -135,6 +141,8 @@ export function finishCheck(answers) {
     const points = (e ? 1 : 0) + (m ? 2 : 0) + (h ? 3 : 0); // 0..6
     const ts = topicState(t.id);
     ts.difficulty = [1, 2, 3, 4, 5, 6, 7][points];
+    ts.lastTestAcc = r.right / r.total;
+    ts.recent = [...ts.recent, ...r.tiers.filter(v => v !== null).map(v => (v ? 1 : 0))].slice(-20);
     // Weak topics come up first in the plan; strong ones a bit later.
     ts.interval = points <= 2 ? 0 : points <= 4 ? 2 : 5;
     ts.nextReview = addDays(t0, ts.interval);
@@ -171,6 +179,10 @@ export function recordSession({ kind, title, items }) {
   const perTopic = {};
   const t0 = today();
   for (const it of items) {
+    if (TOPICS.some(t => t.id === it.topic)) {
+      const tsr = topicState(it.topic);
+      tsr.recent = [...tsr.recent, it.correct ? 1 : 0].slice(-20);
+    }
     perTopic[it.topic] ??= [0, 0];
     perTopic[it.topic][1]++;
     if (it.correct) perTopic[it.topic][0]++;
@@ -198,7 +210,9 @@ export function recordSession({ kind, title, items }) {
     ts.lastPractised = new Date().toISOString();
     const acc = ok / n;
     const before = ts.difficulty;
-    const step = kind === 'test' ? 2 : 1;
+    const isTest = TEST_KINDS.includes(kind);
+    const step = isTest ? 2 : 1;
+    if (isTest) ts.lastTestAcc = acc;
     if (acc >= 0.8) {
       ts.difficulty = Math.min(10, ts.difficulty + step);
       ts.interval = Math.min(30, Math.max(1, ts.interval * 2 || 1));
@@ -215,7 +229,6 @@ export function recordSession({ kind, title, items }) {
   state.sessions.unshift({ date: new Date().toISOString(), kind, title, score, total: items.length, changes });
   state.sessions = state.sessions.slice(0, 200);
   markDay();
-  maybeLevelUp();
   save();
   return changes;
 }
@@ -246,13 +259,65 @@ export function streak() {
   return n;
 }
 
-// If every topic at your level is at difficulty 6+, move your level up.
-function maybeLevelUp() {
-  if (!state.level) return;
-  const idx = LEVELS.indexOf(state.level);
-  if (idx >= LEVELS.length - 1) return;
-  const atLevel = TOPICS.filter(t => LEVELS.indexOf(t.level) <= idx);
-  if (atLevel.every(t => topicState(t.id).difficulty >= 6)) state.level = LEVELS[idx + 1];
+export const TEST_KINDS = ['test', 'check', 'exam'];
+
+// ---------- mastery and levels ----------
+// A topic is mastered when you work at difficulty 6+ AND scored 80%+ on it in
+// your last test. Practice alone is not enough: a test has to confirm it.
+export function isMastered(id) {
+  const ts = topicState(id);
+  return ts.difficulty >= 6 && ts.lastTestAcc !== null && ts.lastTestAcc >= 0.8;
+}
+
+export function topicsForLevel(level = state.level || 'A1') {
+  const idx = LEVELS.indexOf(level);
+  return TOPICS.filter(t => LEVELS.indexOf(t.level) <= idx);
+}
+
+export function levelProgress(level = state.level || 'A1') {
+  const list = topicsForLevel(level);
+  const mastered = list.filter(t => isMastered(t.id));
+  return { level, total: list.length, mastered: mastered.length, missing: list.filter(t => !isMastered(t.id)) };
+}
+
+export function nextLevel() {
+  const idx = LEVELS.indexOf(state.level || 'A1');
+  // B2 is the highest level the topic list covers.
+  return idx < LEVELS.indexOf('B2') ? LEVELS[idx + 1] : null;
+}
+
+export function levelReady() {
+  const p = levelProgress();
+  return Boolean(nextLevel()) && p.total > 0 && p.mastered === p.total;
+}
+
+// Level-up exam: every topic of your current level, tested the same balanced
+// way as the grammar check (easy, medium, hard; one of each type).
+export function buildExam() {
+  const level = state.level || 'A1';
+  const list = TOPICS.filter(t => t.level === level);
+  const types = ['fill_blank', 'build_sentence', 'multiple_choice'];
+  const byTier = [[], [], []];
+  for (const t of list) {
+    const pool = BANK.filter(e => e.topic === t.id);
+    const order = shuffle(types);
+    for (let tier = 0; tier < 3; tier++) {
+      const unseen = pool.filter(e => tierOf(e.d) === tier && e.type === order[tier]);
+      byTier[tier].push(pick(unseen));
+    }
+  }
+  return byTier.flatMap(x => shuffle(x));
+}
+
+export const EXAM_PASS = 0.8;
+
+export function levelUp() {
+  const next = nextLevel();
+  if (!next) return null;
+  state.level = next;
+  state.levelHistory.push({ level: next, date: new Date().toISOString() });
+  save();
+  return next;
 }
 
 // ---------- the plan ----------

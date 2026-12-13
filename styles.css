@@ -173,3 +173,13 @@ textarea, .input {
 .strengths q { font-style: italic; font-weight: 600; }
 .next-step { background: var(--primary-soft); border-radius: 12px; padding: .8rem 1rem; margin: 1rem 0; }
 @media (max-width: 560px) { .plan > li { grid-template-columns: 1fr; gap: .2rem; } }
+
+/* learning cycle */
+.stepper { list-style: none; padding: 0; margin: 0 0 .6rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: .3rem; counter-reset: step; }
+.stepper li { font-size: .8rem; text-align: center; padding: .45rem .3rem; border-radius: 8px; background: var(--bg); color: var(--muted); }
+.stepper li.done { background: var(--ok-soft); color: var(--ok); }
+.stepper li.current { background: var(--primary); color: #fff; font-weight: 700; }
+.progress.big { height: 12px; }
+.flush { margin-top: .2rem; }
+.mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8rem; }
+a.btn { display: inline-block; text-decoration: none; }

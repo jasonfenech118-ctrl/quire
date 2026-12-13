@@ -2,6 +2,7 @@ import { TOPICS, LEVELS, TIERS, topicById, tierOf } from './content.js';
 import { BANK, bankById } from './bank/index.js';
 import * as store from './store.js';
 import * as claude from './claude.js';
+import * as coach from './coach.js';
 import { render, h } from './exercises.js';
 
 const main = document.getElementById('main');
@@ -29,15 +30,71 @@ function fmtDay(key) {
   const [y, m, d] = key.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 }
-function needKey() {
-  if (store.apiKey()) return false;
-  view(card(
-    h('h2', {}, 'Connect Claude first'),
-    h('p', {}, 'New exercises from Claude and writing feedback need your Claude API key. It is saved only in this browser. Everything else (the grammar check, built-in practice, revision and tests) works without it.'),
-    btn('Open settings', () => go('#/settings'), 'btn primary'), ' ',
-    btn('Back', () => history.back()),
-  ));
-  return true;
+// The "send to Claude" screen. With an API key it goes automatically; without
+// one, you copy the request into any Claude chat and paste the reply back.
+// onResult(json) may throw if the reply is unusable; the error is shown.
+function sendToClaude({ title, what, request, onResult, fallback, fallbackLabel, back }) {
+  const backBtn = () => btn('Back', back || (() => history.back()), 'btn ghost');
+  const fallbackBtn = () => fallback ? btn(fallbackLabel || 'Use built-in exercises instead', fallback) : null;
+  const auto = async () => {
+    view(card(
+      h('div', { class: 'spinner' }),
+      h('h2', { class: 'center' }, 'Claude is working on it…'),
+      h('p', { class: 'center muted' }, what),
+      h('p', { class: 'center muted small' }, 'This usually takes 20–90 seconds. Please keep this page open.'),
+    ));
+    try {
+      onResult(await claude.ask(request));
+    } catch (err) {
+      view(card(
+        h('h2', {}, 'Something went wrong'),
+        h('p', { class: 'error' }, err.message || String(err)),
+        h('div', { class: 'actions' },
+          btn('Try again', auto, 'btn primary'),
+          btn('Copy & paste instead', manual),
+          fallbackBtn(), backBtn()),
+      ));
+    }
+  };
+  const manual = () => {
+    const text = claude.manualPrompt(request);
+    const status = h('p', { class: 'small ok-text', hidden: true }, 'Copied! Now paste it into a Claude chat and send it.');
+    const preview = h('textarea', { class: 'input mono', rows: '8', readonly: true }, text);
+    const reply = h('textarea', { class: 'input', rows: '6', placeholder: "Paste Claude's whole reply here…" });
+    const err = h('p', { class: 'error', hidden: true });
+    const copy = async () => {
+      try { await navigator.clipboard.writeText(text); }
+      catch { preview.select(); document.execCommand('copy'); }
+      status.hidden = false;
+    };
+    view(
+      h('h1', {}, title),
+      card(
+        h('h2', {}, '1. Copy and send to Claude'),
+        h('p', {}, what),
+        h('p', { class: 'muted small' }, 'Paste it into any Claude chat: claude.ai, the Claude app, or the Claude Code chat where this app was built.'),
+        h('div', { class: 'actions' },
+          btn('📋 Copy for Claude', copy, 'btn primary big'),
+          h('a', { class: 'btn', href: 'https://claude.ai/new', target: '_blank', rel: 'noopener' }, 'Open Claude ↗')),
+        status,
+        h('details', {}, h('summary', { class: 'small' }, 'See exactly what will be shared'), preview),
+      ),
+      card(
+        h('h2', {}, "2. Paste Claude's reply"),
+        h('p', { class: 'muted small' }, "Copy Claude's whole answer (the copy button under the reply works best) and paste it here."),
+        reply, err,
+        h('div', { class: 'actions' },
+          btn('Import', () => {
+            err.hidden = true;
+            try { onResult(claude.parseReply(reply.value)); }
+            catch (e) { err.textContent = e.message; err.hidden = false; }
+          }, 'btn primary'),
+          fallbackBtn(), backBtn()),
+      ),
+      h('p', { class: 'muted small center' }, 'Tip: with a Claude API key in Settings, this happens automatically in one click.'),
+    );
+  };
+  if (claude.isAutomatic()) auto(); else manual();
 }
 function topicsWithDifficulty(list) {
   return list.map(t => ({ ...t, difficulty: store.topicState(t.id).difficulty }));
@@ -123,7 +180,9 @@ function home() {
         stat('Level', s.level),
         stat('Day streak', streak ? `🔥 ${streak}` : '0'),
         stat('Sessions', s.sessions.length)),
+      h('div', { class: 'actions' }, btn('📊 My strengths & weaknesses', () => go('#/report'))),
     ),
+    cycleCard(),
     card(
       h('div', { class: 'row-between' }, h('h2', {}, 'Today\'s plan'), h('a', { href: '#/plan', class: 'small' }, 'See the next 14 days →')),
       h('ul', { class: 'tasks' }, tasks),
@@ -142,7 +201,7 @@ function home() {
     ) : null,
   );
 }
-function kindIcon(k) { return { test: '📝', check: '🧭', revision: '🔁' }[k] || '✏️'; }
+function kindIcon(k) { return { test: '📝', check: '🧭', revision: '🔁', exam: '🎓' }[k] || '✏️'; }
 
 // ---------- Full grammar check ----------
 function check() {
@@ -251,10 +310,11 @@ function checkResults() {
     ) : null,
     card(
       h('h2', {}, 'What happens next'),
-      h('p', {}, 'Your plan starts with your focus areas. Each day you\'ll revise earlier mistakes, practise a little, and every week there\'s a short test. In a month the app will ask you to take this check again, so you can see how far you\'ve come.'),
+      h('p', {}, 'Send these results to Claude. Claude will look at your strengths and weaknesses and write your first exercise sets. When you finish them, you send your work back and get a checkpoint test, and so on, until you master your level.'),
       h('div', { class: 'actions' },
-        btn('Go to today\'s plan', () => go('#/home'), 'btn primary big'),
-        btn('✨ Send my results to Claude for exercises', () => startGenerated(store.suggestedTopics(2), 'practice'))),
+        btn('📤 Send my results to Claude', () => sendPlan(), 'btn primary big'),
+        btn('📊 My strengths & weaknesses', () => go('#/report')),
+        btn('Go to today\'s plan', () => go('#/home'))),
     ),
   );
 }
@@ -371,42 +431,28 @@ function startBankTest() {
 
 function startClaudeTest() { startGenerated(testTopics().slice(0, 6), 'test', 15); }
 
-async function startGenerated(topicList, mode, count = 10) {
-  if (needKey()) return;
+function startGenerated(topicList, mode, count = 10) {
   const topicsD = topicsWithDifficulty(topicList);
-  view(card(
-    h('div', { class: 'spinner' }),
-    h('h2', { class: 'center' }, mode === 'test' ? 'Claude is writing your test…' : 'Claude is writing your exercises…'),
-    h('p', { class: 'center muted' }, topicsD.map(t => `${t.name} (level ${t.difficulty})`).join(' · ')),
-    h('p', { class: 'center muted small' }, 'This usually takes 20–60 seconds.'),
-  ));
-  try {
-    const set = await claude.generateExercises({
-      level: store.get().level, topics: topicsD, mistakes: store.get().mistakes, count, mode,
-    });
-    if (!set.exercises?.length) throw new Error('Claude returned no exercises. Please try again.');
-    set.exercises.forEach((e, i) => { e.id = `claude-${Date.now().toString(36)}-${i}`; });
-    store.addSavedSet(set, { mode, topics: topicsD.map(t => t.id) });
-    play(set, mode);
-  } catch (err) {
-    view(card(
-      h('h2', {}, 'Something went wrong'),
-      h('p', { class: 'error' }, err.message || String(err)),
-      h('div', { class: 'actions' },
-        btn('Try again', () => startGenerated(topicList, mode, count), 'btn primary'),
-        btn('Use built-in exercises instead', () => mode === 'test' ? startBankTest() : startBank(topicList)),
-        btn('Settings', () => go('#/settings'))),
-    ));
-  }
+  sendToClaude({
+    title: mode === 'test' ? 'A test from Claude' : 'New exercises from Claude',
+    what: `${mode === 'test' ? 'A test' : 'Exercises'} on: ${topicsD.map(t => `${t.name} (level ${t.difficulty})`).join(', ')}, aimed at your recent mistakes.`,
+    request: claude.exercisesRequest({ level: store.get().level, topics: topicsD, mistakes: store.get().mistakes, count, mode }),
+    onResult: json => {
+      const set = claude.sanitizeSet(json);
+      store.addSavedSet(set, { mode, topics: topicsD.map(t => t.id) });
+      play(set, mode);
+    },
+    fallback: () => (mode === 'test' ? startBankTest() : startBank(topicList)),
+  });
 }
 
 // ---------- Exercise player ----------
 // practice / revision: feedback after each question. test: answers at the end.
-function play(set, mode) {
+function play(set, mode, opts = {}) {
   const items = [];
-  const quiet = mode === 'test';
+  const quiet = mode === 'test' || mode === 'exam';
   let i = 0;
-  const label = { practice: 'Practice', revision: 'Revision', test: 'Test' }[mode];
+  const label = opts.label || { practice: 'Practice', revision: 'Revision', test: 'Test', exam: 'Level-up exam' }[mode];
   const intro = () => view(card(
     h('p', { class: 'muted' }, label),
     h('h1', {}, set.title),
@@ -462,12 +508,13 @@ function play(set, mode) {
 
   const finish = () => {
     const changes = store.recordSession({ kind: mode, title: set.title, items });
+    const extra = opts.onDone ? opts.onDone(items) : null;
     const score = items.filter(x => x.correct).length;
     const pct = Math.round((score / items.length) * 100);
     const wrong = items.filter(x => !x.correct);
     const right = items.filter(x => x.correct);
     const goodTopics = [...new Set(right.map(x => topicById(x.topic)?.name).filter(Boolean))];
-    view(card(
+    view(extra, card(
       h('h1', {}, pct >= 80 ? 'Great work! 🎉' : pct >= 50 ? 'Good effort 👍' : 'Keep going 💪'),
       h('p', { class: 'lead' }, `You scored ${score} out of ${items.length} (${pct}%).`),
       goodTopics.length ? h('p', {}, '✅ You got right: ', goodTopics.join(', '), '.') : null,
@@ -482,44 +529,53 @@ function play(set, mode) {
           h('p', { class: 'small' }, 'You: ', h('span', { class: 'bad-text' }, w.given), ' · Correct: ', h('span', { class: 'ok-text' }, w.expected)),
           h('p', { class: 'small muted' }, w.exercise.explanation))))) : null,
       h('div', { class: 'actions' },
-        btn('Back to today\'s plan', () => go('#/home'), 'btn primary'),
-        btn('Redo this set', () => play(set, mode))),
+        opts.after
+          ? btn(opts.afterLabel || 'Continue', opts.after, 'btn primary')
+          : btn('Back to today\'s plan', () => go('#/home'), 'btn primary'),
+        opts.onDone ? null : btn('Redo this set', () => play(set, mode))),
     ));
   };
   intro();
 }
 
 // ---------- Writing ----------
-function write() {
+function write(preset = {}) {
   const s = store.get();
   const task = h('textarea', { class: 'task', rows: '2', placeholder: 'Your writing task (or get one from Claude)…' });
   const text = h('textarea', { class: 'writing', rows: '10', placeholder: 'Write here…' });
+  task.value = preset.task || '';
+  text.value = preset.text || '';
   const count = h('span', { class: 'muted small' }, '0 words');
-  text.addEventListener('input', () => {
+  const updateCount = () => {
     const n = text.value.trim() ? text.value.trim().split(/\s+/).length : 0;
     count.textContent = plural(n, 'word');
-  });
-  const out = h('div', {});
-  const getTask = btn('✨ Give me a task', async () => {
-    if (needKey()) return;
-    getTask.disabled = true; getTask.textContent = 'Thinking…';
-    try { task.value = await claude.writingPrompt({ level: s.level, topics: store.suggestedTopics(2) }); }
-    catch (e) { out.replaceChildren(h('p', { class: 'error' }, e.message)); }
-    getTask.disabled = false; getTask.textContent = '✨ Give me a task';
-  }, 'btn small');
-  const submit = btn('Get feedback', async () => {
+  };
+  text.addEventListener('input', updateCount);
+  updateCount();
+  const out = h('div', {}, preset.feedback ? writingFeedback(preset.feedback) : null);
+  const getTask = btn('✨ Give me a task', () => sendToClaude({
+    title: 'A writing task from Claude',
+    what: `A short writing task for level ${s.level}, practising ${store.suggestedTopics(2).map(t => t.name).join(' and ')}.`,
+    request: claude.writingTaskRequest({ level: s.level, topics: store.suggestedTopics(2) }),
+    onResult: json => write({ task: String(json.task || ''), text: text.value }),
+    back: () => write({ task: task.value, text: text.value }),
+  }), 'btn small');
+  const submit = btn('Get feedback', () => {
     if (!text.value.trim()) return;
-    if (needKey()) return;
-    submit.disabled = true; submit.textContent = 'Claude is reading…';
-    try {
-      const fb = await claude.reviewWriting({ level: s.level, task: task.value, text: text.value });
-      store.addWriting({ task: task.value, text: text.value, feedback: fb });
-      out.replaceChildren(writingFeedback(fb));
-      out.scrollIntoView({ behavior: 'smooth' });
-    } catch (e) {
-      out.replaceChildren(h('p', { class: 'error' }, e.message));
-    }
-    submit.disabled = false; submit.textContent = 'Get feedback';
+    const t = task.value, x = text.value;
+    sendToClaude({
+      title: 'Feedback on your writing',
+      what: 'Your text and task, for honest feedback: what you did well, what to improve, and one next step.',
+      request: claude.writingRequest({ level: s.level, task: t, text: x }),
+      onResult: fb => {
+        if (!fb || !Array.isArray(fb.mistakes)) throw new Error("This doesn't look like writing feedback. Copy Claude's whole reply and try again.");
+        fb.strengths ??= [];
+        store.addWriting({ task: t, text: x, feedback: fb });
+        write({ task: t, text: x, feedback: fb });
+        setTimeout(() => document.querySelector('.feedback-card')?.scrollIntoView({ behavior: 'smooth' }), 50);
+      },
+      back: () => write({ task: t, text: x }),
+    });
   }, 'btn primary');
   view(
     h('h1', {}, 'Writing practice'),
@@ -543,7 +599,7 @@ function write() {
 
 function writingFeedback(fb, original) {
   const strengths = fb.strengths || [];
-  return card(
+  return h('section', { class: 'card feedback-card' },
     h('div', { class: 'row-between' }, h('h2', {}, 'Feedback'), h('div', { class: 'big-num' }, `${fb.score}/10`)),
     h('p', {}, fb.overall_comment),
     fb.score_reason ? h('p', { class: 'muted small' }, fb.score_reason) : null,
@@ -627,8 +683,12 @@ function settings() {
   view(
     h('h1', {}, 'Settings'),
     card(
-      h('h2', {}, 'Claude API key'),
-      h('p', {}, 'Create a key at console.anthropic.com (API Keys). It is stored only in this browser and sent only to Anthropic. Usage is billed to your Anthropic account; one set of exercises costs roughly a few cents.'),
+      h('h2', {}, 'Connection to Claude'),
+      h('p', {}, 'Every "Send to Claude" button works in one of two ways:'),
+      h('ul', { class: 'bullets' },
+        h('li', {}, h('strong', {}, 'Copy & paste (no key needed): '), 'the app copies your results; you paste them into a Claude chat (claude.ai, the Claude app, or Claude Code) and paste the reply back.'),
+        h('li', {}, h('strong', {}, 'Automatic: '), 'add a Claude API key below and it happens in one click. Create a key at console.anthropic.com (API Keys). API use is billed separately from a Claude subscription, roughly a few cents per request. The key is stored only in this browser and sent only to Anthropic.')),
+      h('p', { class: 'small' }, 'Current mode: ', h('strong', {}, store.apiKey() ? 'automatic' : 'copy & paste')),
       key,
       h('div', { class: 'actions' },
         btn('Save key', () => { store.setApiKey(key.value); msg.textContent = key.value ? 'Key saved.' : 'Key removed.'; }, 'btn primary'),
@@ -652,8 +712,288 @@ function settings() {
   );
 }
 
+// ---------- Learning cycle with Claude ----------
+const STEPS = [
+  ['start', '📤 Send results'],
+  ['practice', '✏️ Practise'],
+  ['review', '📤 Send work'],
+  ['checkpoint', '📝 Checkpoint test'],
+];
+
+function stepper(stage) {
+  const idx = STEPS.findIndex(x => x[0] === stage);
+  return h('ol', { class: 'stepper' }, STEPS.map(([id, label], i) =>
+    h('li', { class: i < idx ? 'done' : i === idx ? 'current' : '' }, label)));
+}
+
+function sendPlan() {
+  const c = coach.cycle();
+  sendToClaude({
+    title: `Cycle ${c.n}: send your results`,
+    what: 'Your level, your grammar check, every topic\'s scores and your recent mistakes. Claude will tell you your strengths and what to focus on, and write 3 exercise sets for you.',
+    request: coach.planRequest(),
+    onResult: json => { coach.applyPlan(json); go('#/coach'); },
+    fallback: () => { coach.builtInPlan(); go('#/coach'); },
+    fallbackLabel: 'Make the plan without Claude',
+    back: () => go('#/coach'),
+  });
+}
+
+function sendWork() {
+  const c = coach.cycle();
+  sendToClaude({
+    title: `Cycle ${c.n}: send your exercises`,
+    what: 'Your results from this cycle\'s 3 sets, including every mistake. Claude will tell you what improved and what still needs work, and write a checkpoint test.',
+    request: coach.checkpointRequest(),
+    onResult: json => { coach.applyCheckpoint(json); go('#/coach'); },
+    fallback: () => { coach.builtInCheckpoint(); go('#/coach'); },
+    fallbackLabel: 'Make the test without Claude',
+    back: () => go('#/coach'),
+  });
+}
+
+function startExam() {
+  const level = store.get().level;
+  const exercises = store.buildExam();
+  play({
+    title: `Level-up exam: ${level} → ${store.nextLevel()}`,
+    intro: `${exercises.length} questions on every ${level} topic: easy, medium and hard. You need ${Math.round(store.EXAM_PASS * 100)}% to move up. No hints; the answers come at the end. Good luck, you've earned this!`,
+    exercises,
+  }, 'exam', {
+    onDone: items => {
+      const r = coach.examDone(items);
+      return card(
+        h('h1', {}, r.passed ? `🎓 Congratulations! You are now ${r.newLevel || level}!` : r.score / r.total >= 0.6 ? 'Not quite yet, but close' : 'Not yet, and that\'s okay'),
+        h('p', { class: 'lead' }, r.passed
+          ? `You passed with ${r.score}/${r.total}. New topics are open, and your next cycle will start on them.`
+          : `You scored ${r.score}/${r.total}; you need ${Math.round(store.EXAM_PASS * 100)}%. Your next cycle will focus on what this exam showed, and then you can try again.`),
+      );
+    },
+    after: () => go('#/coach'), afterLabel: 'Go to my next cycle',
+  });
+}
+
+function levelCard() {
+  const lp = store.levelProgress();
+  const next = store.nextLevel();
+  return card(
+    h('div', { class: 'row-between' },
+      h('h2', {}, `Level ${lp.level}: ${lp.mastered} of ${lp.total} topics mastered`),
+      next ? h('span', { class: 'tag' }, `next: ${next}`) : null),
+    h('div', { class: 'progress big' }, h('div', { class: 'progress-fill', style: `width:${lp.total ? (lp.mastered / lp.total) * 100 : 0}%` })),
+    h('p', { class: 'muted small' }, 'A topic is mastered when you work on it at difficulty 6 or more and score 80%+ on it in a test. When every topic is mastered, the level-up exam opens.'),
+    lp.missing.length ? h('details', {}, h('summary', { class: 'small' }, 'Still to master'),
+      h('ul', { class: 'pill-list' }, lp.missing.map(t => {
+        const ts = store.topicState(t.id);
+        return h('li', {}, `${t.name} (${ts.difficulty}/10${ts.lastTestAcc !== null ? `, test ${Math.round(ts.lastTestAcc * 100)}%` : ''})`);
+      }))) : null,
+  );
+}
+
+function cycleCard() {
+  const s = store.get();
+  if (!s.placement) return null;
+  const c = coach.cycle();
+  const doneSets = (c.sets || []).filter(x => x.result).length;
+  const body = {
+    start: ['Share your latest results with Claude to get your next exercises.', btn('📤 Send my results to Claude', sendPlan, 'btn primary')],
+    practice: [`${doneSets} of ${c.sets?.length || 3} exercise sets done.`, btn('Continue', () => go('#/coach'), 'btn primary')],
+    review: ['All sets done! Send your work to Claude for feedback and a checkpoint test.', btn('📤 Send my exercises to Claude', sendWork, 'btn primary')],
+    checkpoint: ['Your checkpoint test is ready.', btn('Take the test', () => go('#/coach'), 'btn primary')],
+    levelup: [`You've mastered every ${s.level} topic. Time for the level-up exam!`, btn('🎓 Take the exam', () => go('#/coach'), 'btn primary')],
+  }[c.stage];
+  return card(
+    h('div', { class: 'row-between' }, h('h2', {}, `🔄 Learning cycle ${c.n}`), h('a', { href: '#/coach', class: 'small' }, 'Open →')),
+    c.stage !== 'levelup' ? stepper(c.stage) : null,
+    h('div', { class: 'task' }, h('div', {}, body[0]), body[1]),
+  );
+}
+
+function coachView() {
+  const s = store.get();
+  if (!s.placement) return go('#/home');
+  const c = coach.cycle();
+  const parts = [h('h1', {}, `Learning cycle ${c.n}`), levelCard()];
+
+  if (c.stage === 'levelup') {
+    parts.push(card(
+      h('h2', {}, `🎉 You've mastered every ${s.level} topic!`),
+      h('p', {}, `The level-up exam tests every ${s.level} topic the same way: one easy, one medium and one hard question each. Score ${Math.round(store.EXAM_PASS * 100)}% and you move up to ${store.nextLevel()}.`),
+      h('div', { class: 'actions' },
+        btn('🎓 Take the level-up exam', startExam, 'btn primary big'),
+        btn('Do another cycle first', () => { c.stage = 'start'; store.save(); go('#/coach'); }, 'btn ghost')),
+    ));
+  } else {
+    parts.push(card(stepper(c.stage), h('p', { class: 'muted small' }, 'Each cycle: Claude looks at your results and writes 3 exercise sets → you practise → you send your work → Claude writes a checkpoint test → its results start the next cycle.')));
+  }
+
+  if (c.stage === 'start') {
+    parts.push(card(
+      h('h2', {}, 'Step 1: share your results'),
+      h('p', {}, 'Claude will look at all your results (grammar check, practice, tests and mistakes), tell you honestly what you\'re good at and what to focus on, and write 3 exercise sets for this cycle.'),
+      h('div', { class: 'actions' },
+        btn('📤 Send my results to Claude', sendPlan, 'btn primary big'),
+        btn('📊 See my strengths & weaknesses first', () => go('#/report'))),
+    ));
+  }
+
+  if (c.analysis && (c.stage === 'practice' || c.stage === 'review' || c.stage === 'checkpoint')) {
+    const a = c.analysis;
+    parts.push(card(
+      h('h2', {}, 'Claude\'s view'),
+      h('p', {}, a.summary),
+      a.strengths.length ? h('div', { class: 'strengths' }, h('h3', {}, '💪 Strengths'), h('ul', {}, a.strengths.map(x => h('li', {}, x)))) : null,
+      a.focus.length ? h('div', { class: 'next-step' }, h('h3', { class: 'flush' }, '🎯 This cycle\'s focus'),
+        h('ul', {}, a.focus.map(f => h('li', {}, h('strong', {}, topicById(f.topic)?.name || f.topic), f.why ? ': ' + f.why : '')))) : null,
+      a.message ? h('p', { class: 'muted' }, a.message) : null,
+    ));
+  }
+
+  if (c.stage === 'practice' || c.stage === 'review') {
+    const nextIdx = c.sets.findIndex(x => !x.result);
+    parts.push(card(
+      h('h2', {}, 'Step 2: your exercise sets'),
+      h('ul', { class: 'tasks' }, c.sets.map((set, i) => h('li', { class: 'task' },
+        h('div', {}, h('strong', {}, `${set.result ? '✅' : i === nextIdx ? '▶️' : '⏳'} Set ${i + 1}: ${set.title}`),
+          h('div', { class: 'muted small' }, set.result ? `Done: ${set.result.score}/${set.result.total}` : plural(set.exercises.length, 'exercise'))),
+        set.result
+          ? btn('Redo', () => play(set, 'practice', { after: () => go('#/coach'), afterLabel: 'Back to my cycle' }), 'btn small ghost')
+          : btn(i === nextIdx ? 'Start' : 'Start', () => play(set, 'practice', {
+            label: `Cycle ${c.n} · set ${i + 1} of ${c.sets.length}`,
+            onDone: items => { coach.setDone(i, items); return null; },
+            after: () => go('#/coach'), afterLabel: 'Back to my cycle',
+          }), i === nextIdx ? 'btn primary' : 'btn')))),
+      h('p', { class: 'muted small' }, 'Your answers are saved after each set.'),
+    ));
+  }
+
+  if (c.stage === 'review') {
+    parts.push(card(
+      h('h2', {}, 'Step 3: send your work to Claude'),
+      h('p', {}, 'Claude will see your results and every mistake from this cycle, tell you what improved, and write a checkpoint test to see where you need to keep working.'),
+      btn('📤 Send my exercises to Claude', sendWork, 'btn primary big'),
+    ));
+  }
+
+  if (c.stage === 'checkpoint') {
+    const f = c.feedback || {};
+    parts.push(card(
+      h('h2', {}, 'Claude\'s feedback on this cycle'),
+      h('p', {}, f.summary),
+      f.improved?.length ? h('div', { class: 'strengths' }, h('h3', {}, '✅ What improved'), h('ul', {}, f.improved.map(x => h('li', {}, x)))) : null,
+      f.still_working_on?.length ? h('div', { class: 'next-step' }, h('h3', { class: 'flush' }, '🎯 Still working on'), h('ul', {}, f.still_working_on.map(x => h('li', {}, x)))) : null,
+      f.message ? h('p', { class: 'muted' }, f.message) : null,
+    ));
+    parts.push(card(
+      h('h2', {}, 'Step 4: checkpoint test'),
+      h('p', {}, `${plural(c.checkpoint.exercises.length, 'question')}, no hints, answers at the end. The results start your next cycle.`),
+      btn('📝 Take the checkpoint test', () => play(c.checkpoint, 'test', {
+        label: `Cycle ${c.n} · checkpoint test`,
+        onDone: items => {
+          const next = coach.checkpointDone(items);
+          return card(
+            h('h2', {}, `Cycle ${c.n} complete ✅`),
+            h('p', {}, next.stage === 'levelup'
+              ? `You've now mastered every ${store.get().level} topic. The level-up exam is open!`
+              : 'Next: send these results to Claude to start your next cycle.'),
+          );
+        },
+        after: () => go('#/coach'), afterLabel: 'Go to my next cycle',
+      }), 'btn primary big'),
+    ));
+  }
+
+  if (s.cycles.length) {
+    parts.push(card(
+      h('h2', {}, 'Earlier cycles'),
+      h('ul', { class: 'list' }, s.cycles.slice().reverse().map(x => h('li', {},
+        h('span', {}, x.exam ? `🎓 Level-up exam (${x.exam.level})` : `Cycle ${x.n}: ${x.focus.map(id => topicById(id)?.name || id).join(', ') || 'mixed'}`),
+        h('span', { class: 'muted' }, x.exam ? `${x.exam.score}/${x.exam.total} ${x.exam.passed ? '✅ passed' : ''}` : `practice ${x.practiceScore} · test ${x.checkpointScore}`)))),
+    ));
+  }
+  view(parts);
+}
+
+// ---------- Strengths & weaknesses ----------
+function report() {
+  const s = store.get();
+  if (!s.placement) return go('#/home');
+  const rows = coach.topicReport();
+  const order = ['weak', 'developing', 'strong', 'mastered', 'new'];
+  const trendIcon = t => (t > 0 ? ' ↗' : t < 0 ? ' ↘' : '');
+  const pctText = x => (x === null || x === undefined ? '–' : Math.round(x * 100) + '%');
+  const byStatus = st => rows.filter(r => r.status === st);
+  const mistakeCounts = {};
+  for (const m of s.mistakes) mistakeCounts[m.topic] = (mistakeCounts[m.topic] || 0) + 1;
+  const topMistakes = Object.entries(mistakeCounts).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const next = store.suggestedTopics(3);
+
+  const section = st => {
+    const list = byStatus(st);
+    if (!list.length) return null;
+    const info = coach.STATUS[st];
+    return card(
+      h('h2', {}, `${info.icon} ${info.label} (${list.length})`),
+      h('p', { class: 'muted small' }, info.note),
+      h('ul', { class: 'topic-list' }, list.map(r => h('li', {},
+        h('div', {},
+          h('div', {}, h('strong', {}, r.t.name), ' ', h('span', { class: 'tag' }, r.t.level)),
+          h('div', { class: 'muted small' }, r.evidence
+            ? `Last ${r.evidence} answers: ${pctText(r.recent)}${trendIcon(r.trend)} · last test: ${pctText(r.ts.lastTestAcc)}`
+            : 'No answers yet')),
+        h('div', { class: 'topic-actions' },
+          difficultyBar(r.ts.difficulty),
+          st === 'weak' || st === 'developing' ? btn('Practise', () => startBank([r.t]), 'btn small') : null)))),
+    );
+  };
+
+  const claudeBox = h('div', {}, s.lastReport ? claudeReport(s.lastReport) : null);
+  view(
+    h('h1', {}, 'My strengths & weaknesses'),
+    card(
+      h('h2', {}, '👉 Where to work next'),
+      h('ul', { class: 'tasks' }, next.map(t => h('li', { class: 'task' },
+        h('div', {}, h('strong', {}, t.name), h('div', { class: 'muted small' }, t.about)),
+        btn('Practise', () => startBank([t]), 'btn primary')))),
+      topMistakes.length ? h('p', { class: 'small' }, 'Most of your recent mistakes are in: ',
+        topMistakes.map(([id, n]) => `${topicById(id)?.name || id} (${n})`).join(', '), '.') : null,
+      h('div', { class: 'actions' },
+        btn('✨ Ask Claude for an honest report', () => sendToClaude({
+          title: 'Ask Claude for a report',
+          what: 'All your results (grammar check, every topic\'s scores, tests and recent mistakes) for an honest report on your strengths and weaknesses.',
+          request: coach.reportRequest(),
+          onResult: json => {
+            if (!json || !Array.isArray(json.weaknesses)) throw new Error("This doesn't look like a report. Copy Claude's whole reply and try again.");
+            s.lastReport = { ...json, date: new Date().toISOString() };
+            store.save();
+            go('#/report');
+          },
+          back: () => go('#/report'),
+        })),
+        btn('🔄 My learning cycle', () => go('#/coach'))),
+    ),
+    claudeBox,
+    order.map(section),
+  );
+}
+
+function claudeReport(r) {
+  return card(
+    h('div', { class: 'row-between' }, h('h2', {}, '✨ Claude\'s report'), h('span', { class: 'muted small' }, fmtDate(r.date))),
+    h('p', {}, r.summary),
+    r.strengths?.length ? h('div', { class: 'strengths' }, h('h3', {}, '💪 Strengths'),
+      h('ul', {}, r.strengths.map(x => h('li', {}, h('strong', {}, topicById(x.topic)?.name || x.topic), ': ', x.evidence)))) : null,
+    r.weaknesses?.length ? h('div', {}, h('h3', {}, '🎯 To work on'),
+      h('ul', { class: 'mistakes' }, r.weaknesses.map(x => h('li', {},
+        h('div', {}, h('strong', {}, topicById(x.topic)?.name || x.topic), ': ', x.evidence),
+        h('div', { class: 'small' }, '💡 ', x.advice))))) : null,
+    r.next_steps?.length ? h('div', { class: 'next-step' }, h('h3', { class: 'flush' }, '👉 Next steps'), h('ol', {}, r.next_steps.map(x => h('li', {}, x)))) : null,
+    r.message ? h('p', { class: 'muted' }, r.message) : null,
+  );
+}
+
 // ---------- router ----------
-const routes = { home, check, topics, plan, write, progress, settings };
+const routes = { home, check, coach: coachView, report, topics, plan, write, progress, settings };
 function route() {
   const name = (location.hash.replace(/^#\/?/, '') || 'home').split('?')[0];
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#/' + name));
