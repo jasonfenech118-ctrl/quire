@@ -151,3 +151,25 @@ textarea, .input {
   nav a { padding: .3rem .5rem; font-size: .88rem; }
   .fb-line, .mc-q { font-size: 1.12rem; }
 }
+
+/* plan, tasks, results */
+.bullets { padding-left: 1.2rem; }
+.bullets li { margin-bottom: .4rem; }
+.tasks { list-style: none; padding: 0; margin: 0; display: grid; gap: .6rem; }
+.task { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; background: var(--bg); padding: .8rem 1rem; border-radius: 12px; }
+.pill-list { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+.pill-list li { background: var(--primary-soft); color: var(--primary); padding: .3rem .7rem; border-radius: 999px; font-size: .92rem; font-weight: 600; }
+.pill-list.ok li { background: var(--ok-soft); color: var(--ok); }
+.pill-list.warn li { background: #fff1db; color: #9a5b00; }
+.group-row td { font-weight: 700; background: var(--bg); }
+.plan { list-style: none; padding: 0; margin: 0; }
+.plan > li { display: grid; grid-template-columns: 110px 1fr; gap: .8rem; padding: .6rem 0; border-top: 1px solid var(--line); }
+.plan > li:first-child { border-top: 0; }
+.plan > li.today { background: var(--primary-soft); border-radius: 10px; padding: .6rem; }
+.plan .day { font-weight: 700; }
+.plan ul { margin: 0; padding-left: 1rem; }
+.strengths { background: var(--ok-soft); border-radius: 12px; padding: .2rem 1rem .6rem; margin: 1rem 0; }
+.strengths li { margin-bottom: .4rem; }
+.strengths q { font-style: italic; font-weight: 600; }
+.next-step { background: var(--primary-soft); border-radius: 12px; padding: .8rem 1rem; margin: 1rem 0; }
+@media (max-width: 560px) { .plan > li { grid-template-columns: 1fr; gap: .2rem; } }

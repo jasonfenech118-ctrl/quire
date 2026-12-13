@@ -53,11 +53,17 @@ const EXERCISE_SCHEMA = {
 const WRITING_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['corrected_text', 'overall_comment', 'score', 'mistakes', 'next_focus'],
+  required: ['overall_comment', 'strengths', 'mistakes', 'corrected_text', 'next_step', 'score', 'score_reason', 'next_focus'],
   properties: {
-    corrected_text: { type: 'string' },
-    overall_comment: { type: 'string' },
-    score: { type: 'integer', description: '1 to 10' },
+    overall_comment: { type: 'string', description: 'Two or three honest, warm sentences: what this text shows about the writer now.' },
+    strengths: {
+      type: 'array',
+      description: '2-4 specific things done well, each quoting the writer. Only real strengths, never invented praise.',
+      items: {
+        type: 'object', additionalProperties: false, required: ['quote', 'why'],
+        properties: { quote: { type: 'string' }, why: { type: 'string' } },
+      },
+    },
     mistakes: {
       type: 'array',
       items: {
@@ -68,11 +74,15 @@ const WRITING_SCHEMA = {
           original: { type: 'string' },
           correction: { type: 'string' },
           explanation: { type: 'string' },
-          topic: { type: 'string', enum: [...TOPICS.map(t => t.id), 'vocabulary', 'spelling', 'punctuation', 'other'] },
+          topic: { type: 'string', enum: [...TOPICS.map(t => t.id), 'vocabulary', 'spelling', 'punctuation', 'style', 'other'] },
         },
       },
     },
-    next_focus: { type: 'array', items: { type: 'string', enum: TOPICS.map(t => t.id) }, description: '1-3 grammar topics to practise next.' },
+    corrected_text: { type: 'string' },
+    next_step: { type: 'string', description: 'The one most useful thing to focus on next time, phrased as a friendly, concrete tip.' },
+    score: { type: 'integer', description: '1 to 10, honest, judged against the writer\'s level.' },
+    score_reason: { type: 'string', description: 'One sentence explaining the score.' },
+    next_focus: { type: 'array', items: { type: 'string', enum: TOPICS.map(t => t.id) }, description: '0-3 grammar topics to practise next.' },
   },
 };
 
@@ -80,7 +90,7 @@ const SYSTEM = `You are a patient, encouraging English teacher creating practice
 Write natural, everyday sentences (work, family, travel, food, hobbies). Use British or American spelling consistently (British by default).
 Every exercise must have exactly one clearly correct answer, unless you list all accepted alternatives (for example both "doesn't eat" and "does not eat").
 Difficulty runs from 1 (very easy, short sentences, common words) to 10 (long sentences, mixed tenses, tricky exceptions). Match the difficulty you are given closely, so progress feels gradual.
-Keep explanations short and simple, the way a good teacher would say them.`;
+Keep explanations short and simple, the way a good teacher would say them. Be warm and encouraging, but always honest.`;
 
 async function ask(prompt, schema, maxTokens = 16000) {
   const response = await (await client()).beta.messages.create({
@@ -131,7 +141,12 @@ My text:
 ${text}
 """
 
-Correct my text. Keep my meaning and my style; fix grammar, prepositions, tenses, word order and spelling. List each mistake with a short explanation and the grammar topic it belongs to. If there are many small mistakes, include the 12 most useful. Give an encouraging overall comment and a score from 1 to 10.`;
+Please give me feedback the way a good, honest teacher would. I want to stay motivated, but I also want the truth.
+- Start with what I did well: real, specific strengths, quoting my words (good vocabulary, a correct difficult structure, clear ideas, good linking words, and so on). Do not invent praise; if there is little to praise, say less, but say something true.
+- Then the mistakes: fix grammar, prepositions, tenses, word order and spelling. Keep my meaning and my style. If there are many small mistakes, list the 12 most useful, each with a short, kind explanation.
+- Give one clear next step, not a long list.
+- The score must be honest for my level, not inflated, and explained in one sentence.
+- Never use discouraging words like "poor" or "bad". Describe what to change and how.`;
   return ask(prompt, WRITING_SCHEMA, 8000);
 }
 

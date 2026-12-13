@@ -96,8 +96,10 @@ function buildSentence(ex) {
   function makeTile(word) {
     const t = h('button', { class: 'tile', type: 'button' }, word);
     t.addEventListener('pointerdown', e => startDrag(e, t));
-    t.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(t); }
+    // A tap, click or Enter/Space moves the tile; a drag is handled in startDrag.
+    t.addEventListener('click', () => {
+      if (t.dataset.dragged) { delete t.dataset.dragged; return; }
+      toggle(t);
     });
     return t;
   }
@@ -148,7 +150,9 @@ function buildSentence(ex) {
       t.removeEventListener('pointercancel', up);
       answer.classList.remove('over');
       bank.classList.remove('over');
-      if (!moved) { toggle(t); return; }
+      if (!moved) return; // the click handler moves it
+      t.dataset.dragged = '1'; // ignore the click that follows a drag
+      setTimeout(() => delete t.dataset.dragged, 0);
       ghost?.remove();
       t.classList.remove('dragging');
       const zone = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.bs-zone');
@@ -184,14 +188,15 @@ function buildSentence(ex) {
 // ---------- Multiple choice ----------
 function multipleChoice(ex) {
   let chosen = -1;
-  const buttons = ex.options.map((o, i) =>
+  const order = shuffle(ex.options.map((_, i) => i)); // screen position -> original index
+  const buttons = order.map(orig =>
     h('button', {
       class: 'mc-option', type: 'button',
       onclick: () => {
-        chosen = i;
-        buttons.forEach((b, j) => b.classList.toggle('selected', j === i));
+        chosen = orig;
+        buttons.forEach((b, j) => b.classList.toggle('selected', order[j] === orig));
       },
-    }, o));
+    }, ex.options[orig]));
   const el = h('div', { class: 'ex ex-mc' },
     ex.text ? h('p', { class: 'mc-q' }, ex.text) : null,
     h('div', { class: 'mc-options' }, buttons));
@@ -201,8 +206,8 @@ function multipleChoice(ex) {
     check() {
       buttons.forEach((b, j) => {
         b.disabled = true;
-        if (j === ex.correct_option) b.classList.add('right');
-        else if (j === chosen) b.classList.add('wrong');
+        if (order[j] === ex.correct_option) b.classList.add('right');
+        else if (order[j] === chosen) b.classList.add('wrong');
       });
       return {
         correct: chosen === ex.correct_option,
