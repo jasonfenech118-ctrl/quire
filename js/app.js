@@ -7,11 +7,20 @@ import { render, h } from './exercises.js';
 
 const main = document.getElementById('main');
 
-// Clear the old Quire offline cache that GitHub Pages may still serve.
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
-  if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))).catch(() => {});
-}
+// The old Quire app installed an offline cache that can serve its old files.
+// Remove it, and if it was controlling this page, reload once to get fresh files.
+(async () => {
+  try {
+    const controlled = Boolean(navigator.serviceWorker?.controller);
+    const regs = navigator.serviceWorker ? await navigator.serviceWorker.getRegistrations() : [];
+    await Promise.all(regs.map(r => r.unregister()));
+    if (window.caches) await Promise.all((await caches.keys()).map(k => caches.delete(k)));
+    if ((controlled || regs.length) && !sessionStorage.getItem('cleared-old-cache')) {
+      sessionStorage.setItem('cleared-old-cache', '1');
+      location.reload();
+    }
+  } catch { /* nothing to clean up */ }
+})();
 
 // ---------- helpers ----------
 function view(...children) {
@@ -99,6 +108,52 @@ function sendToClaude({ title, what, request, onResult, fallback, fallbackLabel,
 function topicsWithDifficulty(list) {
   return list.map(t => ({ ...t, difficulty: store.topicState(t.id).difficulty }));
 }
+// Decorative picture for the header band: speech bubbles and word tiles.
+const HERO_ART = `<svg viewBox="0 0 340 260" aria-hidden="true">
+  <g transform="rotate(-8 120 80)"><rect x="40" y="30" width="150" height="96" rx="26" fill="#ffc93c"/><path d="M78 122 L70 156 L108 124Z" fill="#ffc93c"/>
+  <text x="115" y="97" text-anchor="middle" font-family="Sora, sans-serif" font-size="54" font-weight="800" fill="#1b1d2e">Aa</text></g>
+  <g transform="rotate(7 250 90)"><rect x="205" y="50" width="110" height="78" rx="24" fill="#ff6b57"/><path d="M285 124 L300 152 L262 126Z" fill="#ff6b57"/>
+  <text x="260" y="104" text-anchor="middle" font-family="Sora, sans-serif" font-size="40" font-weight="800" fill="#fff">-ing</text></g>
+  <g font-family="Sora, sans-serif" font-weight="800" font-size="22" text-anchor="middle">
+    <g transform="rotate(-6 95 205)"><rect x="40" y="180" width="70" height="46" rx="10" fill="#fff8e6" stroke="#e9c66a" stroke-width="2"/><text x="75" y="211" fill="#1b1d2e">have</text></g>
+    <g transform="rotate(4 160 210)"><rect x="120" y="186" width="74" height="46" rx="10" fill="#fff8e6" stroke="#e9c66a" stroke-width="2"/><text x="157" y="217" fill="#1b1d2e">been</text></g>
+    <g transform="rotate(-3 240 205)"><rect x="204" y="180" width="96" height="46" rx="10" fill="#fff8e6" stroke="#e9c66a" stroke-width="2"/><text x="252" y="211" fill="#1b1d2e">waiting</text></g>
+  </g>
+  <circle cx="22" cy="150" r="7" fill="#ffffff" opacity=".5"/><circle cx="320" cy="20" r="10" fill="#ffffff" opacity=".35"/><circle cx="190" cy="16" r="5" fill="#ffc93c"/>
+</svg>`;
+
+function hero({ kicker, title, text, actions = [], side = null, chips = [] }) {
+  const art = document.createElement('div');
+  art.className = 'hero-art';
+  art.innerHTML = HERO_ART;
+  return h('section', { class: 'hero' }, art,
+    h('div', { class: 'hero-inner' },
+      h('div', {},
+        kicker ? h('p', { class: 'kicker' }, kicker) : null,
+        h('h1', {}, title),
+        text ? h('p', {}, text) : null,
+        chips.length ? h('div', { class: 'hero-stats' }, chips.map(c => h('span', { class: 'hero-chip' }, c))) : null,
+        actions.length ? h('div', { class: 'actions' }, actions) : null),
+      side));
+}
+
+function levelRing() {
+  const lp = store.levelProgress();
+  const r = 52, c = 2 * Math.PI * r, frac = lp.total ? lp.mastered / lp.total : 0;
+  const ring = document.createElement('div');
+  ring.className = 'ring';
+  ring.innerHTML = `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="${r}" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="12"/>` +
+    `<circle cx="60" cy="60" r="${r}" fill="none" stroke="#ffc93c" stroke-width="12" stroke-linecap="round" stroke-dasharray="${c * frac} ${c}"/></svg>`;
+  ring.append(h('div', { class: 'ring-label' }, h('div', {}, h('div', { class: 'ring-level' }, lp.level), h('div', { class: 'ring-sub' }, `${lp.mastered}/${lp.total} mastered`))));
+  ring.title = `Level ${lp.level}: ${lp.mastered} of ${lp.total} topics mastered`;
+  return ring;
+}
+
+function greeting() {
+  const hr = new Date().getHours();
+  return hr < 12 ? 'Good morning!' : hr < 18 ? 'Good afternoon!' : 'Good evening!';
+}
+
 function plural(n, word) { return `${n} ${word}${n === 1 ? '' : 's'}`; }
 
 // ---------- Home ----------
@@ -119,9 +174,15 @@ function home() {
   }
   if (!s.placement) {
     return view(
+      hero({
+        kicker: 'Your personal English coach',
+        title: 'Rebuild your English, one step at a time.',
+        text: 'Tenses, prepositions, question tags and more, with exercises that start easy and grow with you.',
+        actions: [btn('Start the grammar check', () => { store.startCheck(); go('#/check'); }, 'btn primary big')],
+      }),
       card(
-        h('h1', {}, 'Welcome to your English Coach'),
-        h('p', { class: 'lead' }, `First, a full grammar check: ${TOPICS.length * 3} questions covering all ${TOPICS.length} topics: every tense, prepositions, question tags, articles, conditionals, the passive and more.`),
+        h('h2', {}, 'First, a full grammar check'),
+        h('p', { class: 'lead' }, `${TOPICS.length * 3} questions covering all ${TOPICS.length} topics: every tense, prepositions, question tags, articles, conditionals, the passive and more.`),
         h('ul', { class: 'bullets' },
           h('li', {}, 'Every topic gets exactly the same test: one easy, one medium and one hard question, one of each exercise type. No topic counts more than another.'),
           h('li', {}, 'You won\'t see the answers until the end, so the result shows what you really know.'),
@@ -175,13 +236,13 @@ function home() {
   }
 
   view(
-    card(
-      h('div', { class: 'stats' },
-        stat('Level', s.level),
-        stat('Day streak', streak ? `🔥 ${streak}` : '0'),
-        stat('Sessions', s.sessions.length)),
-      h('div', { class: 'actions' }, btn('📊 My strengths & weaknesses', () => go('#/report'))),
-    ),
+    hero({
+      kicker: greeting(),
+      title: streak > 1 ? `${streak} days in a row. Keep it going!` : 'Ready for today\'s English?',
+      chips: [`🔥 ${streak}-day streak`, `✏️ ${plural(s.sessions.length, 'session')}`, `📚 ${plural(s.reviewQueue.length, 'item')} to revise`],
+      actions: [btn('📊 My strengths & weaknesses', () => go('#/report'))],
+      side: levelRing(),
+    }),
     cycleCard(),
     card(
       h('div', { class: 'row-between' }, h('h2', {}, 'Today\'s plan'), h('a', { href: '#/plan', class: 'small' }, 'See the next 14 days →')),
