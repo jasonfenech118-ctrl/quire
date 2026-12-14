@@ -29,6 +29,7 @@ function blank() {
     cycle: null,            // the current learning cycle with Claude (see coach.js)
     cycles: [],             // finished cycles
     levelHistory: [],       // { level, date } each time you move up
+    delivered: [],          // ids from deliveries.json already added (or skipped)
   };
 }
 
@@ -155,7 +156,8 @@ export function finishCheck(answers) {
   state.level = level;
   state.placement = { date: new Date().toISOString(), score, total: answers.length, byTopic, answers };
   state.checkInProgress = null;
-  state.sessions.unshift({ date: new Date().toISOString(), kind: 'check', title: 'Full grammar check', score, total: answers.length, changes: {} });
+  state.sessions.unshift({ date: new Date().toISOString(), kind: 'check', title: 'Full grammar check', score, total: answers.length, changes: {},
+    answers: answers.map(a => answerRecord({ ...a, exercise: BANK.find(e => e.id === a.id) || {} })) });
   markDay();
   save();
   return level;
@@ -226,11 +228,23 @@ export function recordSession({ kind, title, items }) {
     changes[id] = [before, ts.difficulty];
   }
   const score = items.filter(i => i.correct).length;
-  state.sessions.unshift({ date: new Date().toISOString(), kind, title, score, total: items.length, changes });
+  state.sessions.unshift({ date: new Date().toISOString(), kind, title, score, total: items.length, changes, answers: items.map(answerRecord) });
   state.sessions = state.sessions.slice(0, 200);
+  // Keep every answer for the 60 most recent sessions (enough to look back, small enough to store).
+  state.sessions.slice(60).forEach(x => delete x.answers);
   markDay();
   save();
   return changes;
+}
+
+// What we keep of one answer, so you can look at it again later.
+export function answerRecord(it) {
+  const ex = it.exercise;
+  return {
+    topic: it.topic, correct: it.correct, given: it.given, expected: it.expected,
+    type: ex.type, instruction: ex.instruction, text: ex.text || '', explanation: ex.explanation || '',
+    blanks: ex.type === 'fill_blank' ? ex.blanks : undefined,
+  };
 }
 
 function reviewKey(ex) { return ex.id || (ex.text + '|' + ex.instruction + '|' + (ex.words || []).join(' ')); }

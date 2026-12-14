@@ -50,3 +50,18 @@ python3 -m http.server 8000
 ```
 
 Then open http://localhost:8000.
+
+## Claude adds replies for you
+
+Instead of pasting Claude's reply back, you can paste the app's request into the
+Claude Code chat where this app was built. Claude writes the reply into
+`deliveries.json` and publishes it. The app checks that file each time you open
+it (and with the "Check for Claude's reply" button). It adds each reply once,
+only when you are at the step it was written for: a plan when a cycle starts, a
+checkpoint test after the 3 sets.
+
+## My answers
+
+The **Answers** page shows every check, test and practice session with your
+answers: mistakes first (your answer crossed out, the right one in green, and
+why), or all of them.

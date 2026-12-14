@@ -1,9 +1,9 @@
 import { TOPICS, LEVELS, TIERS, topicById, tierOf } from './content.js';
 import { BANK, bankById } from './bank/index.js';
-import * as store from './store.js';
+import * as store from './store.js?v=6';
 import * as claude from './claude.js';
-import * as coach from './coach.js';
-import { render, h } from './exercises.js';
+import * as coach from './coach.js?v=6';
+import { render, h, normalize } from './exercises.js';
 
 const main = document.getElementById('main');
 
@@ -82,6 +82,7 @@ function sendToClaude({ title, what, request, onResult, fallback, fallbackLabel,
         h('h2', {}, '1. Copy and send to Claude'),
         h('p', {}, what),
         h('p', { class: 'muted small' }, 'Paste it into any Claude chat: claude.ai, the Claude app, or the Claude Code chat where this app was built.'),
+        h('p', { class: 'small tip' }, '⭐ Easiest: paste it in the Claude Code chat where this app was built. Claude adds the reply to the app itself, so you don\'t paste anything back. Come back to the app a few minutes later and it appears on its own.'),
         h('div', { class: 'actions' },
           btn('📋 Copy for Claude', copy, 'btn primary big'),
           h('a', { class: 'btn', href: 'https://claude.ai/new', target: '_blank', rel: 'noopener' }, 'Open Claude ↗')),
@@ -89,7 +90,15 @@ function sendToClaude({ title, what, request, onResult, fallback, fallbackLabel,
         h('details', {}, h('summary', { class: 'small' }, 'See exactly what will be shared'), preview),
       ),
       card(
-        h('h2', {}, "2. Paste Claude's reply"),
+        h('h2', {}, '2. Did Claude add it to the app?'),
+        h('p', { class: 'muted small' }, 'If you sent it to the Claude Code chat, press this once Claude says it is done.'),
+        h('div', { class: 'actions' }, btn("🔄 Check for Claude's reply", async () => {
+          const added = await checkDeliveries();
+          if (!added.length) { err.textContent = 'Nothing new yet. It can take a few minutes after Claude says it is done. Try again soon.'; err.hidden = false; }
+        })),
+      ),
+      card(
+        h('h2', {}, "Or paste Claude's reply"),
         h('p', { class: 'muted small' }, "Copy Claude's whole answer (the copy button under the reply works best) and paste it here."),
         reply, err,
         h('div', { class: 'actions' },
@@ -105,6 +114,123 @@ function sendToClaude({ title, what, request, onResult, fallback, fallbackLabel,
   };
   if (claude.isAutomatic()) auto(); else manual();
 }
+// ---------- Claude's replies added straight to the app ----------
+// See deliveries.json and coach.applyDelivery.
+async function checkDeliveries() {
+  let data;
+  try {
+    const res = await fetch('deliveries.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) return [];
+    data = await res.json();
+  } catch { return []; }
+  const s = store.get();
+  s.delivered ??= [];
+  const added = [];
+  for (const d of data.items || []) {
+    if (s.delivered.includes(d.id)) continue;
+    let r;
+    try { r = coach.applyDelivery(d); } catch (e) { console.warn('Could not add', d.id, e); r = 'skip'; }
+    if (r === 'wait') continue;
+    s.delivered.push(d.id);
+    if (r === 'added') added.push(d);
+  }
+  store.save();
+  if (added.length) {
+    toast(`📬 Claude added: ${added.map(d => d.title || 'a reply').join(', ')}`, 'Open', () => go('#/coach'));
+    go('#/coach');
+  }
+  return added;
+}
+function toast(text, label, action) {
+  document.querySelector('.toast')?.remove();
+  const el = h('div', { class: 'toast', role: 'status' }, h('span', {}, text),
+    label ? btn(label, () => { el.remove(); action(); }, 'btn small') : null,
+    btn('✕', () => el.remove(), 'btn small ghost'));
+  document.body.append(el);
+  setTimeout(() => el.remove(), 12000);
+}
+
+// ---------- Looking at your answers ----------
+// a: { topic, correct, given, expected, type, instruction, text, explanation, blanks? }
+function answerView(a) {
+  const topic = topicById(a.topic);
+  let body;
+  const dontKnow = a.given === "(I don't know)";
+  if (a.type === 'fill_blank' && a.text.includes('___') && a.blanks) {
+    const givenParts = dontKnow ? [] : String(a.given).split(' / ');
+    const pieces = a.text.split('___');
+    const out = [];
+    pieces.forEach((p, i) => {
+      out.push(p);
+      if (i === pieces.length - 1) return;
+      const g = givenParts[i] || '';
+      const alts = a.blanks[i] || [];
+      const ok = g && alts.some(x => normalize(x) === normalize(g));
+      out.push(ok
+        ? h('span', { class: 'fill right' }, g)
+        : h('span', { class: 'fill wrong' }, g ? h('s', {}, g) : h('span', { class: 'empty' }, dontKnow ? '?' : '—'), h('span', { class: 'fix' }, alts[0] || '')));
+    });
+    body = [h('p', { class: 'ans-sentence' }, out),
+      !a.correct && dontKnow ? h('p', { class: 'small muted' }, 'You chose "I don\'t know".') : null];
+  } else {
+    body = [
+      a.text ? h('p', { class: 'ans-sentence' }, a.text) : null,
+      a.correct
+        ? h('p', { class: 'small' }, 'Your answer: ', h('span', { class: 'ok-text' }, a.given))
+        : h('div', { class: 'ans-compare' },
+          h('div', {}, h('span', { class: 'muted small' }, 'You wrote'), h('div', { class: 'bad-text' }, dontKnow ? 'I don\'t know' : a.given)),
+          h('div', {}, h('span', { class: 'muted small' }, 'Correct'), h('div', { class: 'ok-text' }, a.expected))),
+    ];
+  }
+  return h('li', { class: 'ans ' + (a.correct ? 'right' : 'wrong') },
+    h('div', { class: 'ans-head' }, h('span', { class: 'ans-mark' }, a.correct ? '✅' : '❌'),
+      topic ? h('span', { class: 'tag' }, topic.name) : null,
+      h('span', { class: 'muted small' }, a.instruction)),
+    body,
+    !a.correct && a.explanation ? h('p', { class: 'why' }, '💡 ', a.explanation) : null);
+}
+function checkRecord(a) {
+  const ex = bankById(a.id) || {};
+  return { ...a, type: ex.type, instruction: ex.instruction, text: ex.text || '', explanation: ex.explanation || '', blanks: ex.blanks };
+}
+// A list of answers with a "mistakes only / everything" switch.
+function answerList(records, { startWrongOnly = true } = {}) {
+  let wrongOnly = startWrongOnly;
+  const wrongCount = records.filter(a => !a.correct).length;
+  const list = h('ul', { class: 'answers' });
+  const toggle = h('div', { class: 'segmented' });
+  const draw = () => {
+    const shown = wrongOnly ? records.filter(a => !a.correct) : records;
+    list.replaceChildren(...(shown.length ? shown.map(answerView) : [h('li', { class: 'muted' }, 'No mistakes here. 🎉')]));
+    toggle.replaceChildren(
+      btn(`❌ Mistakes (${wrongCount})`, () => { wrongOnly = true; draw(); }, 'btn small' + (wrongOnly ? ' on' : '')),
+      btn(`All answers (${records.length})`, () => { wrongOnly = false; draw(); }, 'btn small' + (!wrongOnly ? ' on' : '')));
+  };
+  draw();
+  return h('div', {}, toggle, list);
+}
+function answers() {
+  const s = store.get();
+  const latestCheck = s.sessions.findIndex(x => x.kind === 'check');
+  const blocks = s.sessions.map((x, i) => {
+    let recs = x.answers;
+    if (!recs && i === latestCheck && s.placement?.answers) recs = s.placement.answers.map(checkRecord);
+    return { x, recs };
+  });
+  view(
+    hero({ kicker: 'Look back', title: 'My answers', chips: ['❌ where you went wrong', '✅ the right answer', '💡 why'] }),
+    blocks.length ? null : card(h('p', {}, 'Nothing here yet. Finish a check, a test or some practice and your answers appear here.')),
+    blocks.map(({ x, recs }, i) => {
+      const wrong = recs ? recs.filter(a => !a.correct).length : null;
+      return card(h('details', { class: 'session-answers', open: i < 2 },
+        h('summary', {},
+          h('span', {}, `${kindIcon(x.kind)} ${x.title}`),
+          h('span', { class: 'muted small' }, ` ${x.score}/${x.total} · ${fmtDate(x.date)}${wrong ? ` · ${plural(wrong, 'mistake')}` : ''}`)),
+        recs ? answerList(recs) : h('p', { class: 'muted small' }, 'The answers for this one weren\'t saved (it was before this page existed).')));
+    }),
+  );
+}
+
 function topicsWithDifficulty(list) {
   return list.map(t => ({ ...t, difficulty: store.topicState(t.id).difficulty }));
 }
@@ -255,7 +381,7 @@ function home() {
       btn('✍️ Writing practice', () => go('#/write')),
     ),
     recent.length ? card(
-      h('h2', {}, 'Recent'),
+      h('div', { class: 'row-between' }, h('h2', {}, 'Recent'), h('a', { href: '#/answers', class: 'small' }, 'See my answers →')),
       h('ul', { class: 'list' }, recent.map(r => h('li', {},
         h('span', {}, `${kindIcon(r.kind)} ${r.title}`),
         h('span', { class: 'muted' }, `${r.score}/${r.total} · ${fmtDate(r.date)}`)))),
@@ -357,17 +483,10 @@ function checkResults() {
             h('td', {}, x.t.name), ...x.r.tiers.map(v => h('td', {}, tierCell(v))))),
         ]))),
     ),
-    wrong.length ? card(
-      h('details', { class: 'review' },
-        h('summary', {}, `See the ${plural(wrong.length, 'answer')} to learn from`),
-        h('ul', {}, wrong.map(a => {
-          const ex = bankById(a.id);
-          return h('li', {},
-            h('p', {}, h('span', { class: 'tag' }, topicById(a.topic).name), ' ', ex.text || ex.instruction),
-            h('p', { class: 'small' }, 'You: ', h('span', { class: 'bad-text' }, a.given), ' · Correct: ', h('span', { class: 'ok-text' }, a.expected)),
-            h('p', { class: 'small muted' }, ex.explanation));
-        }))),
-      h('p', { class: 'muted small' }, 'These questions are now in your revision queue. They come back tomorrow, then less often as you get them right.'),
+    (p.answers || []).length ? card(
+      h('h2', {}, wrong.length ? '🔍 Where you went wrong' : '🔍 Your answers'),
+      h('p', { class: 'muted small' }, 'Your answer is crossed out in red, the right one is in green, and the 💡 tells you why. These questions are now in your revision queue: they come back tomorrow, then less often as you get them right.'),
+      answerList(p.answers.map(checkRecord)),
     ) : null,
     card(
       h('h2', {}, 'What happens next'),
@@ -583,12 +702,8 @@ function play(set, mode, opts = {}) {
       h('ul', { class: 'list' }, Object.entries(changes).map(([id, [a, b]]) => h('li', {},
         h('span', {}, topicById(id)?.name || id),
         h('span', {}, b > a ? `⬆️ difficulty ${a} → ${b}` : b < a ? `⬇️ difficulty ${a} → ${b} (we'll consolidate first)` : `difficulty stays ${a}`)))),
-      wrong.length ? h('details', { class: 'review', open: quiet },
-        h('summary', {}, `Review ${plural(wrong.length, 'answer')}`),
-        h('ul', {}, wrong.map(w => h('li', {},
-          h('p', {}, w.exercise.text || w.exercise.instruction),
-          h('p', { class: 'small' }, 'You: ', h('span', { class: 'bad-text' }, w.given), ' · Correct: ', h('span', { class: 'ok-text' }, w.expected)),
-          h('p', { class: 'small muted' }, w.exercise.explanation))))) : null,
+      h('h2', {}, wrong.length ? '🔍 Where you went wrong' : '🔍 Your answers'),
+      answerList(items.map(store.answerRecord)),
       h('div', { class: 'actions' },
         opts.after
           ? btn(opts.afterLabel || 'Continue', opts.after, 'btn primary')
@@ -1054,7 +1169,7 @@ function claudeReport(r) {
 }
 
 // ---------- router ----------
-const routes = { home, check, coach: coachView, report, topics, plan, write, progress, settings };
+const routes = { home, check, coach: coachView, report, answers, topics, plan, write, progress, settings };
 function route() {
   const name = (location.hash.replace(/^#\/?/, '') || 'home').split('?')[0];
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#/' + name));
@@ -1062,3 +1177,5 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 route();
+checkDeliveries();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkDeliveries(); });

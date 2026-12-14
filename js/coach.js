@@ -4,7 +4,7 @@
 //   3. "review"     send your work → Claude gives feedback and a checkpoint test
 //   4. "checkpoint" take the test → back to 1 with the new results
 // When every topic of your level is mastered, a level-up exam unlocks the next level.
-import * as store from './store.js';
+import * as store from './store.js?v=6';
 import { TOPICS, topicById, TIERS } from './content.js';
 import { BANK } from './bank/index.js';
 import { SET, EXERCISE, sanitizeSet } from './claude.js';
@@ -319,3 +319,27 @@ export const STATUS = {
 };
 
 export { TIERS, BANK, EXERCISE };
+
+// ---------- Claude's replies added straight to the app ----------
+// deliveries.json (next to index.html) holds replies Claude wrote for you in a
+// chat, so you don't have to paste them back. Each one is added once, and only
+// when the app is at the step it was written for.
+// Returns 'added', 'skip' (too late: that step is done) or 'wait' (not yet).
+export function applyDelivery(d) {
+  const s = store.get();
+  if (!s.level || !s.placement) return 'wait';   // do the grammar check first
+  const c = cycle();
+  if (d.level && s.level && d.level !== s.level) return c.n > d.cycle ? 'skip' : 'wait';
+  if (c.n > d.cycle) return 'skip';
+  if (c.n < d.cycle) return 'wait';
+  if (d.kind === 'plan') {
+    if (c.stage !== 'start') return c.stage === 'levelup' ? 'wait' : 'skip';
+    applyPlan(d.reply);
+    return 'added';
+  }
+  if (d.kind === 'checkpoint') {
+    if (c.stage === 'review') { applyCheckpoint(d.reply); return 'added'; }
+    return c.stage === 'checkpoint' ? 'skip' : 'wait';
+  }
+  return 'skip';
+}

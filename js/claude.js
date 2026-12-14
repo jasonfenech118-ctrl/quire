@@ -3,7 +3,7 @@
 //  2. Copy & paste: the app copies a request, you paste it into a Claude chat,
 //     then paste Claude's reply back. No API key needed.
 // Every request is { prompt, schema }, so both ways produce the same JSON.
-import { apiKey } from './store.js';
+import { apiKey } from './store.js?v=6';
 import { TOPICS } from './content.js';
 
 const MODEL = 'claude-opus-5-5';
