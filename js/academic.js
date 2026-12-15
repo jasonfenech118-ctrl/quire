@@ -1,5 +1,6 @@
 import * as store from './store.js?v=6';
 import { BANK } from './bank/index.js';
+import * as claude from './claude.js';
 const $=id=>document.getElementById(id);
 const cam='https://www.cambridgeenglish.org/exams-and-tests/qualifications/';
 const bc='https://learnenglish.britishcouncil.org/free-resources/';
@@ -35,6 +36,52 @@ function edit(r){editing=r.id;for(const f of ['source','paperRef','skill','quest
 $('entry').addEventListener('submit',e=>{e.preventDefault();const r={};for(const f of ['source','paperRef','skill','question','prompt','answer','status','feedback'])r[f]=$(f).value;for(const f of ['earned','possible'])r[f]=$(f).value===''?null:Number($(f).value);if((r.earned===null)!==(r.possible===null)||r.earned!==null&&(!Number.isFinite(r.earned)||!Number.isFinite(r.possible)||r.earned<0||r.possible<=0||r.earned>r.possible)){ $('entryStatus').textContent='Enter both valid marks, with earned marks no greater than available marks, or leave both empty.';return;}if(['unmarked','skipped'].includes(r.status)&&r.earned!==null){$('entryStatus').textContent='Choose a marking method before recording a score.';return;}if(r.status!=='skipped'&&!r.answer.trim()){$('entryStatus').textContent='Enter your answer, or choose Unanswered / I don’t know.';return;}const previous=records.find(x=>x.id===editing);r.id=editing||globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();r.created=previous?.created||new Date().toISOString();r.updated=new Date().toISOString();if(save([r,...records.filter(x=>x.id!==r.id)])){reset();$('entryStatus').textContent='Evidence saved on this device.';}});
 $('cancel').addEventListener('click',reset);
 function renderRecords(){const summary=$('summary');summary.replaceChildren();const state=store.get();summary.append(el('p',state.placement&&!state.placement.skipped?'Existing grammar check: '+state.placement.score+'/'+state.placement.total+' — uncalibrated grammar result.':'Existing grammar check: not completed.'));for(const skill of ['Reading','Grammar','Vocabulary','Listening','Writing','Speaking']){const rs=records.filter(r=>r.skill===skill);const marked=rs.filter(r=>r.status==='key'&&r.earned!==null);const earned=marked.reduce((n,r)=>n+r.earned,0),possible=marked.reduce((n,r)=>n+r.possible,0);summary.append(el('p',skill+': '+(rs.length?rs.length+' saved · '+marked.length+' official-key marked · '+rs.filter(r=>r.status==='review').length+' provisional reviews': 'No academic evidence')+(possible?' · '+earned+'/'+possible+' raw marks (not a CEFR level)':'')));}const target=$('records');target.replaceChildren();for(const r of records){const s=sources.find(s=>s.id===r.source);const details=el('details',undefined,'record');details.append(el('summary',r.skill+' · '+(s?.title||r.source)+' · '+r.question));details.append(el('p',r.paperRef+' · '+r.status+(r.earned!==null?' · '+r.earned+'/'+r.possible:''),'subtle'),el('p','Question / reference: '+(r.prompt||r.question)),el('p','Original answer: '+(r.answer||'(unanswered)')),el('p','Feedback: '+(r.feedback||'Not recorded')),action('Edit',()=>edit(r)),action('Delete',()=>{if(confirm('Delete this evidence entry?'))save(records.filter(x=>x.id!==r.id));}));target.append(details);}if(!records.length)target.append(el('p','No academic answers saved yet.'));}
+
+function compositionWorkspace(){
+ const target=$('visualTasks');const panel=el('section',undefined,'paper');
+ const heading=el('h2','Picture composition');const intro=el('p','Study the illustration and write a short connected composition in your own words. After submitting, review your strengths, corrections and specific points for improvement.');
+ const scenarios=[['Rainy morning in the kitchen','A family in a kitchen: a man prepares toast, a woman pours tea, an older woman reads a note, a girl feeds a cat, a boy looks near a chair and a backpack, and it is raining outside.'],...tasks.map(([title,prompt])=>[title,prompt])];
+ const scenario=el('select');scenarios.forEach(([title],i)=>{const o=el('option',title);o.value=String(i);scenario.append(o);});
+ const difficulty=el('select');for(const [v,t] of [['basic','Foundation · 40–60 words'],['intermediate','Intermediate · 80–120 words'],['advanced','Advanced · 120–180 words']]){const o=el('option',t);o.value=v;difficulty.append(o);}difficulty.value='intermediate';
+ const prompt=el('p',undefined,'notice'), hints=el('details'), hintText=el('p');hints.append(el('summary','Optional writing guidance'),hintText);
+ const answer=el('textarea');answer.rows=9;answer.placeholder='Write your composition here…';answer.setAttribute('aria-label','Your short composition');
+ const count=el('p','0 words','subtle'), status=el('p');status.setAttribute('role','status');
+ const feedback=el('div'), manual=el('div'), draftKey='english-coach-composition-draft-v1';let active=null;
+ const words=()=>answer.value.trim()?answer.value.trim().split(/\s+/).length:0;
+ const task=()=>{const title=scenarios[Number(scenario.value)||0][0];return difficulty.value==='basic'?'Describe '+title+' in 40–60 words. Say what you can see, where things are and what people are doing.':difficulty.value==='advanced'?'Write 120–180 words about '+title+'. Describe the scene, organise the details, and develop a plausible narrative. Clearly distinguish observations from imagined events.':'Write an 80–120-word composition describing '+title+'. Include the setting, actions, relevant details and a concluding sentence. Organise your ideas into connected sentences.';};
+ function refresh(){prompt.textContent=task();hintText.textContent='Begin with the setting, then describe actions and positions. Connect ideas naturally and check your tense, articles, prepositions and punctuation. Avoid simply listing objects.';count.textContent=words()+' words';try{localStorage.setItem(draftKey,JSON.stringify({scenario:scenario.value,difficulty:difficulty.value,text:answer.value}));}catch{}}
+ try{const d=JSON.parse(localStorage.getItem(draftKey)||'null');if(d){if(scenarios[Number(d.scenario)])scenario.value=d.scenario;if(['basic','intermediate','advanced'].includes(d.difficulty))difficulty.value=d.difficulty;answer.value=d.text||'';}}catch{}
+ for(const n of [scenario,difficulty,answer])n.addEventListener(n===answer?'input':'change',refresh);
+ function showReview(result){
+ if(!result||!Array.isArray(result.strengths)||!Array.isArray(result.mistakes)||typeof result.corrected_text!=='string'||typeof result.next_step!=='string'||!Number.isInteger(result.score)||result.score<1||result.score>10)throw Error('The review is incomplete. Please import the full JSON response.');
+ feedback.replaceChildren(el('h3','Your writing review'),el('p','Provisional writing score: '+result.score+'/10 — '+(result.score_reason||'')),el('p',result.overall_comment||''));
+ function list(title,items,format){feedback.append(el('h3',title));const ul=el('ul');for(const item of items)ul.append(el('li',format(item)));if(!items.length)ul.append(el('li','No specific points identified.'));feedback.append(ul);}
+ list('What you did well',result.strengths,x=>'“'+x.quote+'” — '+x.why);
+ list('Corrections and explanations',result.mistakes,x=>x.original+' → '+x.correction+' — '+x.explanation);
+ feedback.append(el('h3','Improved version'),el('p',result.corrected_text),el('h3','Points to improve next'),el('p',result.next_step));
+ list('Targeted practice topics',Array.isArray(result.next_focus)?result.next_focus:[],x=>String(x).replace(/[-_]/g,' '));
+ feedback.append(el('p','Rewrite your composition using these points, then submit it again. Your original submission remains saved.','subtle'));
+ const saved=records.find(r=>r.id===active?.id);
+ if(saved){const updated={...saved,status:'review',feedback:JSON.stringify(result,null,2),updated:new Date().toISOString()};if(!save(records.map(r=>r.id===updated.id?updated:r)))status.textContent='Review displayed, but could not save it.';else status.textContent='Review saved with your original composition.';}
+ }
+ function begin(){
+ if(!words()){status.textContent='Write your composition first.';return;}
+ const title=scenarios[Number(scenario.value)||0][0],description=scenarios[Number(scenario.value)||0][1],text=answer.value;
+ const r={id:globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random(),source:'visual',paperRef:'Picture composition · '+title,skill:'Writing',question:difficulty.value,prompt:task(),answer:text,status:'unmarked',earned:null,possible:null,feedback:'',created:new Date().toISOString(),updated:new Date().toISOString()};
+ if(!save([r,...records])){status.textContent='Could not save your composition. Copy it before retrying.';return;}active=r;
+ const req=claude.writingRequest({level:store.get().level,task:r.prompt+' Reference description: '+description+'. The actual image is not transmitted; do not claim to verify details outside this description. Assess task completion, organisation, grammar, vocabulary, spelling and punctuation. Include concrete suggestions for missing descriptive details and sentence variety in next_step. Distinguish corrections from optional stylistic improvements.',text});
+ manual.replaceChildren();feedback.replaceChildren();status.textContent='Original composition saved.';
+ const request=el('textarea');request.readOnly=true;request.value=claude.manualPrompt(req);request.rows=5;request.setAttribute('aria-label','Review request for Claude');const reply=el('textarea');reply.rows=5;reply.placeholder='Paste the JSON review from Claude here…';reply.setAttribute('aria-label','Claude review');
+ manual.append(el('h3','Review without an API key'),el('p','Copy the request to Claude and paste the reply below.'),request,action('Copy review request',async()=>{try{await navigator.clipboard.writeText(request.value);status.textContent='Review request copied.';}catch{request.focus();request.select();status.textContent='Copy the selected request manually.';}}),reply,action('Import writing review',()=>{try{showReview(claude.parseReply(reply.value));}catch(e){status.textContent=e.message;}}));
+ if(claude.isAutomatic()){submit.disabled=true;status.textContent='Requesting a writing review from your configured Claude account…';claude.ask(req).then(showReview).catch(e=>{status.textContent='Automatic review unavailable: '+e.message+'. Use copy and paste below.';}).finally(()=>{submit.disabled=false;});}
+ }
+ const submit=action('Submit composition & review',begin,'btn primary');
+ const imageNote=el('p','Use the image loaded above. Select the matching scene; for the six-panel sheet choose the individual scene, and for the kitchen illustration select Rainy morning in the kitchen.','subtle');
+ function labelled(label,node){const l=el('label',label);l.append(node);return l;}
+ panel.append(heading,intro,imageNote,labelled('Picture / scene',scenario),labelled('Difficulty and target length',difficulty),prompt,hints,answer,count,submit,status,feedback,manual);
+ target.before(panel);refresh();
+}
+
 function renderTasks(){const target=$('visualTasks');tasks.forEach(([title,prompt],i)=>{const card=el('div',undefined,'record');card.append(el('h3',(i+1)+'. '+title),el('p',prompt),action('Answer this task',()=>{reset();$('source').value='visual';$('paperRef').value='Illustration sheet v1';$('skill').value='Writing';$('question').value=String(i+1);$('prompt').value=prompt;location.hash='log';$('answer').focus();}));target.append(card);});}
 const artKey='english-coach-art-v1';
 try{const image=localStorage.getItem(artKey);if(image&&/^data:image\/(png|jpeg|webp);base64,/.test(image)){$('sheet').src=image;$('sheet').hidden=false;}}catch{}
@@ -44,4 +91,4 @@ function exportText(){return 'Please independently review my English assessment 
 $('copy').addEventListener('click',async()=>{const value=exportText();$('preview').value=value;try{await navigator.clipboard.writeText(value);$('exportStatus').textContent='Copied. Paste into Claude when ready.';}catch{$('preview').focus();$('preview').select();$('exportStatus').textContent='Clipboard unavailable. Copy the selected text manually.';}});
 $('download').addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(report(),null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download='english-assessment-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('exportStatus').textContent='Export requested.';});
 $('preview').addEventListener('focus',()=>{$('preview').value=exportText();});
-$('provider').addEventListener('change',renderSources);$('skillFilter').addEventListener('change',renderSources);fillSources();renderSources();renderTasks();renderRecords();
+$('provider').addEventListener('change',renderSources);$('skillFilter').addEventListener('change',renderSources);fillSources();renderSources();renderTasks();renderRecords();compositionWorkspace();
