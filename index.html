@@ -1,5 +1,40 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title></title></head>
-<body></body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#3b2a1a">
+<title>My Grammar Book</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="bar">
+  <button id="btnContents" title="Contents">☰</button>
+  <button id="btnMode" title="Switch between reading and drawing">👆 Read</button>
+  <span class="colors">
+    <button class="color" data-c="#1d4ed8" style="--c:#1d4ed8" title="Blue pen"></button>
+    <button class="color" data-c="#dc2626" style="--c:#dc2626" title="Red pen"></button>
+    <button class="color" data-c="#111827" style="--c:#111827" title="Black pen"></button>
+    <button class="color" data-c="rgba(250,204,21,.45)" style="--c:#facc15" title="Highlighter"></button>
+  </span>
+  <button id="btnEraser" title="Eraser">🧽</button>
+  <button id="btnClear" title="Clear drawings on this page">🗑</button>
+  <button id="btnBook" title="Switch book">📕 PDF</button>
+</header>
+<main id="stage">
+  <div id="sheet">
+    <div id="content"></div>
+    <canvas id="ink"></canvas>
+  </div>
+</main>
+<footer id="nav">
+  <button id="prev" aria-label="Previous page">‹</button>
+  <button id="pageNo" title="Go to page">1</button>
+  <button id="next" aria-label="Next page">›</button>
+</footer>
+<input type="file" id="pdfFile" accept="application/pdf" hidden>
+<div id="toast"></div>
+<script src="content.js"></script>
+<script src="app.js"></script>
+</body>
 </html>

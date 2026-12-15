@@ -1,0 +1,69 @@
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#3b2a1a;font-family:Georgia,"Times New Roman",serif;color:#2b2118;overscroll-behavior:none}
+body{display:flex;flex-direction:column;height:100dvh}
+button{font:inherit;cursor:pointer}
+#bar{display:flex;gap:6px;align-items:center;padding:8px 10px;padding-top:max(8px,env(safe-area-inset-top));background:#2a1d12;color:#f5ead8;flex-wrap:wrap}
+#bar button{background:#4a3524;color:#f5ead8;border:0;border-radius:8px;padding:7px 10px;font-size:15px}
+#bar button.on{background:#c98a3e;color:#1f150c}
+.colors{display:flex;gap:5px;margin:0 4px}
+.color{width:26px;height:26px;padding:0!important;border-radius:50%!important;background:var(--c)!important;border:2px solid transparent!important}
+.color.on{border-color:#fff!important;box-shadow:0 0 0 2px #c98a3e}
+#btnBook{margin-left:auto}
+#stage{flex:1;overflow-y:auto;overflow-x:hidden;padding:14px 10px 20px;-webkit-overflow-scrolling:touch}
+#sheet{position:relative;max-width:780px;margin:0 auto;min-height:100%;background:#fbf6ec;border-radius:4px 10px 10px 4px;
+  box-shadow:inset 18px 0 22px -18px rgba(0,0,0,.35),0 10px 30px rgba(0,0,0,.45);touch-action:pan-y;transform-origin:left center}
+body.draw #sheet{touch-action:none}
+#content{padding:28px 26px 40px 34px;font-size:18px;line-height:1.55}
+#ink{position:absolute;left:0;top:0;pointer-events:none;z-index:5}
+#nav{display:flex;justify-content:center;align-items:center;gap:18px;padding:8px;padding-bottom:max(8px,env(safe-area-inset-bottom));background:#2a1d12}
+#nav button{background:#4a3524;color:#f5ead8;border:0;border-radius:10px;min-width:54px;padding:8px 14px;font-size:20px}
+#pageNo{font-size:15px!important}
+
+h1{font-size:34px;margin:.2em 0}
+h2{font-size:24px;margin:.1em 0 .6em;color:#5a3412}
+.unit-tag{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:#a0622a}
+.tip{background:#f3e6cc;border-left:4px solid #c98a3e;padding:8px 12px;border-radius:4px}
+.words{font-style:italic;color:#5a3412}
+table.cmp{border-collapse:collapse;width:100%;margin:10px 0;font-size:16px}
+.cmp th,.cmp td{border:1px solid #dcc9a6;padding:8px;vertical-align:top;text-align:left}
+.cmp th{background:#f3e6cc}
+.hint{color:#9a7b5a;font-size:15px;text-align:center;margin-top:30px}
+
+.cover{text-align:center;padding-top:30px}
+.cover .big{font-size:64px}
+.btn{display:inline-block;background:#5a3412;color:#fff8ec;border:0;border-radius:10px;padding:12px 18px;margin:6px;font-size:17px}
+.btn.light{background:#e9d8b8;color:#3b2a1a}
+.contents{list-style:none;padding:0;margin:0}
+.contents li{display:flex;justify-content:space-between;gap:10px;padding:8px 4px;border-bottom:1px dotted #d6c19c;cursor:pointer}
+.contents li:hover{background:#f3e6cc}
+.contents .sc{white-space:nowrap;color:#9a7b5a;font-size:15px}
+.contents .sc.done{color:#15803d}
+
+ol.ex{padding-left:1.4em;margin:0}
+ol.ex li{padding:10px 0;border-bottom:1px solid #eadcc0;line-height:2.1}
+ol.ex input{font:inherit;font-size:19px;min-width:9em;width:11em;max-width:100%;border:0;border-bottom:2px dashed #b9925d;background:#fffdf7;
+  padding:4px 6px;color:#1d4ed8;border-radius:4px 4px 0 0;outline:none}
+ol.ex input:focus{border-bottom-color:#5a3412;background:#fff}
+ol.ex li.ok input{border-bottom:2px solid #15803d;color:#15803d;background:#ecfdf3}
+ol.ex li.bad input{border-bottom:2px solid #dc2626;color:#dc2626;background:#fef2f2}
+.fb{display:block;font-size:15px;line-height:1.3}
+li.ok .fb{color:#15803d}
+li.bad .fb{color:#b91c1c}
+.score{margin:18px 0 8px;font-size:18px;font-weight:bold;text-align:center}
+.actions{text-align:center}
+
+.pdfwrap canvas{width:100%;display:block;border-radius:2px}
+#content.pdf{padding:10px}
+
+#toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#1f150c;color:#fff;padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:50;font-size:15px}
+#toast.show{opacity:.95}
+
+.out-next{animation:outNext .22s ease-in forwards}
+.in-next{animation:inNext .28s ease-out}
+.out-prev{animation:outPrev .22s ease-in forwards}
+.in-prev{animation:inPrev .28s ease-out}
+@keyframes outNext{to{transform:perspective(1800px) rotateY(-80deg);opacity:.2}}
+@keyframes inNext{from{transform:translateX(40px);opacity:0}}
+@keyframes outPrev{to{transform:translateX(40px);opacity:0}}
+@keyframes inPrev{from{transform:perspective(1800px) rotateY(-80deg);opacity:.2}}
+@media (max-width:520px){#content{padding:20px 16px 34px 22px;font-size:17px}#bar button{padding:6px 8px;font-size:14px}}
