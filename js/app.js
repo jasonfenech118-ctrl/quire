@@ -563,6 +563,7 @@ function plan() {
   }
   view(
     h('h1', {}, 'Your plan'),
+    card(h('h2', {}, 'Daily reading and vocabulary'), h('p', {}, 'Read for 10–15 minutes, save unfamiliar words and complete a comprehension checkpoint. Review due vocabulary before starting a new article.'), h('a', {class:'btn primary', href:'reading.html'}, 'Open Reading Room')),
     card(
       h('p', {}, 'The plan uses spaced repetition. A mistake comes back after 1 day, then 3, 7, 14 and 30 days as you keep getting it right. Topics you know well come back less often; topics you find hard come back sooner. There is a mixed test every week (or after 6 sessions), and the full grammar check every month.'),
       h('ul', { class: 'plan' }, days),
