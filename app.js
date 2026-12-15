@@ -46,6 +46,8 @@ async function render() {
   content.className = '';
   $('pageNo').textContent = (cur() + 1) + ' / ' + total();
   $('btnBook').textContent = S.book === 'pdf' ? '📘 Lessons' : '📕 PDF';
+  $('btnKey').hidden = S.book !== 'pdf';
+  $('btnKey').textContent = S.keyReturn != null ? '↩ Back' : '🔑 Key';
   if (S.book === 'pdf') await renderPdf(tok); else renderLesson();
   if (tok !== renderToken) return;
   loadInk();
@@ -59,7 +61,7 @@ function renderLesson() {
       <p>${UNITS.length} short units. Read the lesson, then turn the page and practise.</p>
       <p><button class="btn" data-go="${started ? 'resume' : 2}">${started ? 'Continue where I left off' : 'Start Unit 1'}</button>
       <button class="btn light" data-go="1">Contents</button></p>
-      <p><button class="btn light" id="openPdf">📕 Open my own PDF book</button></p>
+      <p><button class="btn" id="openPdf">📕 Open my own PDF book (original pages)</button></p>
       <p class="hint">Swipe with your finger to turn pages · write with your pen<br>
       In the practice pages, write each answer in the box — it is checked straight away.<br>Everything is saved on this device.</p></div>`;
   } else if (p.t === 'contents') {
@@ -255,6 +257,14 @@ async function choosePdf(fromCover) {
   $('pdfFile').click();
 }
 $('btnBook').onclick = () => choosePdf(false);
+$('btnKey').onclick = () => {
+  if (S.keyReturn != null) { const back = S.keyReturn; S.keyReturn = null; S.pdfPage = back; save(); return render(); }
+  if (!S.keyPage) { const v = parseInt(prompt('Which page of the PDF does the Answer Key start on? (Look at the page number at the bottom of the screen when you find it.)', ''), 10);
+    if (!(v >= 1 && v <= total())) return; S.keyPage = v - 1; }
+  S.keyReturn = S.pdfPage; S.pdfPage = S.keyPage; save(); render();
+  toast('Answer key. Tap ↩ Back to return to your page.');
+};
+$('btnKey').oncontextmenu = e => { e.preventDefault(); S.keyPage = null; S.keyReturn = null; save(); render(); toast('Key page reset'); };
 $('pdfFile').onchange = async e => {
   const f = e.target.files[0]; if (!f) return; e.target.value = '';
   toast('Loading ' + f.name + '…');
