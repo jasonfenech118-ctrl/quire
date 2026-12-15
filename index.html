@@ -18,13 +18,18 @@
   </span>
   <button id="btnEraser" title="Eraser">🧽</button>
   <button id="btnClear" title="Clear my writing on this page">🗑</button>
-  <button id="btnAnswers" class="primary" title="Show the answers for this unit">✅ Answers</button>
+  <span class="grow"></span>
+  <button id="btnMistakes" title="All my mistakes">📝 Mistakes</button>
+  <button id="btnAnswers" title="Show the answer key for this unit">🔑 Key</button>
 </header>
 <main id="stage">
-  <div id="sheet">
-    <div id="content"></div>
-    <canvas id="ink"></canvas>
+  <div id="book">
+    <div id="sheet">
+      <div id="content"></div>
+      <canvas id="ink"></canvas>
+    </div>
   </div>
+  <section id="panel" hidden></section>
 </main>
 <footer id="nav">
   <button id="prev" aria-label="Previous page">‹</button>
@@ -32,7 +37,7 @@
   <button id="next" aria-label="Next page">›</button>
   <button id="btnOpen" title="Open a different PDF">📂</button>
 </footer>
-<div id="answers" hidden>
+<div id="answers" class="overlay" hidden>
   <div class="ahead">
     <button id="aPrev">‹</button>
     <span id="aTitle">Answers</span>
@@ -40,6 +45,14 @@
     <button id="aClose">✕ Close</button>
   </div>
   <div id="aBody"></div>
+</div>
+<div id="mistakes" class="overlay" hidden>
+  <div class="ahead">
+    <span class="mt">📝 My mistakes</span>
+    <button id="mCopy">Copy for my teacher</button>
+    <button id="mClose">✕ Close</button>
+  </div>
+  <div id="mBody"></div>
 </div>
 <input type="file" id="pdfFile" accept="application/pdf" hidden>
 <div id="toast"></div>
