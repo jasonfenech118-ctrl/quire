@@ -377,7 +377,7 @@ function checkExercise(box, quiet) {
     if (g.status === 'open') { fb.innerHTML = `<span class="lab">Example answer:</span> ${esc(key)}`; ok++; S.results[id] = 'open'; return; }
     S.results[id] = g.overridden ? 'override' : g.status;
     it.classList.add(g.status);
-    if (g.status === 'ok') { ok++; fb.innerHTML = `<span class="lab">✓ Correct</span>${g.overridden ? ' (you marked it right)' : ''}`; return; }
+    if (g.status === 'ok') { ok++; fb.innerHTML = `<span class="lab">✓ Correct</span>${g.overridden ? ' (you marked it right)' : ''} · Book's answer: ${esc(key)}`; return; }
     wrong.push(it.dataset.id.split('.').pop());
     fb.innerHTML = `<span class="lab">${g.status === 'near' ? '≈ Almost' : '✗ Not quite'}:</span> ${g.diff}<br><span class="lab">Book's answer:</span> ${esc(key)}
       <button class="override" data-override>I was right</button>`;
